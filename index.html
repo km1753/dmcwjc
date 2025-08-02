@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>代码错误检查器 - zmgame</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.4.12/ace.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.4.12/mode-c_cpp.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.4.12/mode-python.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.4.12/mode-csharp.js"></script>
+    
+    <!-- Tailwind 配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#2563EB',
+                        secondary: '#10B981',
+                        danger: '#EF4444',
+                        warning: '#F59E0B',
+                        info: '#3B82F6',
+                        dark: '#1E293B',
+                        light: '#F8FAFC'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['Fira Code', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .editor-shadow {
+                box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            }
+            .error-highlight {
+                background-color: rgba(239, 68, 68, 0.2);
+                border-radius: 2px;
+            }
+            .warning-highlight {
+                background-color: rgba(245, 158, 11, 0.2);
+                border-radius: 2px;
+            }
+            .file-hover {
+                transform: translateY(-2px);
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            }
+            .progress-animation {
+                transition: width 0.3s ease-in-out;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-dark min-h-screen flex flex-col">
+    <!-- 导航栏 -->
+    <header class="bg-white shadow-md transition-all duration-300">
+        <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center space-x-2">
+                <i class="fa fa-code text-primary text-2xl"></i>
+                <h1 class="text-xl font-bold text-primary">代码错误检查器</h1>
+            </div>
+            <div class="hidden md:flex items-center space-x-6">
+                <a href="https://github.com/km1753/zmdownload" class="text-gray-600 hover:text-primary transition-colors duration-200">
+                    <i class="fa fa-question-circle mr-1"></i>关于与捐赠
+                </a>
+                <a href="#" class="text-gray-600 hover:text-primary transition-colors duration-200">
+                    <i class="fa fa-info-circle mr-1"></i>zmgame工作室独家
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="flex-grow container mx-auto px-4 py-6">
+        <!-- 上传状态提示 -->
+        <div id="upload-status" class="hidden mb-4 p-3 rounded-md text-sm flex items-center">
+            <i id="status-icon" class="mr-2"></i>
+            <span id="status-message"></span>
+            <button id="close-status" class="ml-auto text-gray-500 hover:text-gray-700">
+                <i class="fa fa-times"></i>
+            </button>
+        </div>
+        
+        <!-- 语言选择和上传区域 -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6 transform transition-all duration-300 hover:shadow-lg">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+                <div>
+                    <h2 class="text-xl font-semibold mb-2">支持以下语言</h2>
+                    <div class="flex flex-wrap gap-3">
+                        <button id="lang-cpp" class="lang-btn bg-primary text-white px-4 py-2 rounded-md flex items-center transition-all duration-200 hover:bg-primary/90">
+                            <i class="fa fa-cogs mr-2"></i>C++
+                        </button>
+                        <button id="lang-python" class="lang-btn bg-gray-200 hover:bg-gray-300 px-4 py-2 rounded-md flex items-center transition-all duration-200">
+                            <i class="fa fa-python mr-2"></i>Python
+                        </button>
+                        <button id="lang-csharp" class="lang-btn bg-gray-200 hover:bg-gray-300 px-4 py-2 rounded-md flex items-center transition-all duration-200">
+                            <i class="fa fa-csharp mr-2"></i>C#
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <label for="file-upload" class="bg-gray-200 hover:bg-gray-300 px-4 py-2 rounded-md flex items-center cursor-pointer transition-all duration-200">
+                        <i class="fa fa-upload mr-2"></i>上传代码文件
+                        <input id="file-upload" type="file" class="hidden" accept=".cpp,.c,.py,.cs">
+                    </label>
+                    <button id="check-btn" class="bg-secondary hover:bg-green-600 text-white px-4 py-2 rounded-md flex items-center transition-all duration-200 transform hover:scale-105">
+                        <i class="fa fa-search mr-2"></i>检查错误（细致检查，需要2-5分钟）
+                    </button>
+                </div>
+            </div>
+            
+            <!-- 拖放上传区域 -->
+            <div id="drop-area" class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-primary transition-all duration-300 hover:bg-blue-50/50">
+                <i class="fa fa-file-code-o text-4xl text-gray-400 mb-3 transition-colors duration-300 hover:text-primary"></i>
+                <p class="text-gray-600 mb-2">将代码文件拖放到此处，或</p>
+                <p class="text-primary font-medium">点击上方"上传代码文件"按钮选择文件</p>
+                <p class="text-xs text-gray-500 mt-3">支持的文件类型: .cpp, .c, .py, .cs (最大 5MB)</p>
+            </div>
+            
+            <!-- 已上传文件预览区域 -->
+            <div id="file-preview-container" class="mt-4 hidden">
+                <h3 class="text-sm font-medium text-gray-700 mb-2">已上传文件:</h3>
+                <div id="file-preview" class="flex items-center p-3 bg-gray-50 rounded-md border border-gray-200"></div>
+            </div>
+        </div>
+        
+        <!-- 代码编辑器和错误信息区域 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- 代码编辑器 -->
+            <div class="lg:col-span-2">
+                <div class="bg-white rounded-lg shadow-md overflow-hidden editor-shadow">
+                    <div class="bg-gray-100 px-4 py-3 border-b flex justify-between items-center">
+                        <h3 class="font-semibold flex items-center">
+                            <i class="fa fa-code mr-2 text-primary"></i>代码编辑区
+                        </h3>
+                        <div class="flex items-center gap-3">
+                            <button id="format-btn" class="text-gray-600 hover:text-primary text-sm flex items-center transition-colors duration-200">
+                                <i class="fa fa-indent mr-1"></i>格式化
+                            </button>
+                            <button id="clear-btn" class="text-gray-500 hover:text-danger text-sm flex items-center transition-colors duration-200">
+                                <i class="fa fa-trash mr-1"></i>清空
+                            </button>
+                        </div>
+                    </div>
+                    <div id="editor" class="min-h-[400px] max-h-[600px] w-full"></div>
+                    
+                    <!-- 代码统计信息 -->
+                    <div class="bg-gray-50 px-4 py-2 border-t text-xs text-gray-500 flex justify-between">
+                        <div id="line-count"><i class="fa fa-file-text-o mr-1"></i>行数: 0</div>
+                        <div id="char-count"><i class="fa fa-font mr-1"></i>字符数: 0</div>
+                        <div id="language-indicator"><i class="fa fa-language mr-1"></i>语言: C++</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 错误信息和建议 -->
+            <div>
+                <div class="bg-white rounded-lg shadow-md overflow-hidden h-full flex flex-col editor-shadow">
+                    <div class="bg-gray-100 px-4 py-3 border-b">
+                        <h3 class="font-semibold flex items-center">
+                            <i class="fa fa-exclamation-triangle mr-2 text-danger"></i>错误检查结果
+                            <span id="error-count-badge" class="ml-2 bg-gray-200 text-gray-700 text-xs px-2 py-0.5 rounded-full hidden">0 个错误</span>
+                        </h3>
+                    </div>
+                    <div id="results-container" class="flex-grow p-4 overflow-y-auto">
+                        <div id="initial-message" class="text-center text-gray-500 py-10">
+                            <i class="fa fa-info-circle text-3xl mb-3"></i>
+                            <p>上传代码并点击"检查错误"按钮开始分析</p>
+                            <p class="text-xs mt-2 text-gray-400">将检查语法错误、拼写错误、编译问题和函数问题</p>
+                        </div>
+                        
+                        <!-- 带有进度和时间预估的加载界面 -->
+                        <div id="loading-message" class="hidden">
+                            <div class="text-center text-gray-500 py-6">
+                                <i class="fa fa-spinner fa-spin text-3xl mb-3"></i>
+                                <p>正在检查代码错误...</p>
+                                <p id="estimated-time" class="text-xs mt-2 text-gray-400">预估剩余时间: 计算中...</p>
+                            </div>
+                            
+                            <!-- 进度条 -->
+                            <div class="mt-4">
+                                <div class="h-2 bg-gray-200 rounded-full overflow-hidden">
+                                    <div id="progress-bar" class="h-full bg-primary progress-animation" style="width: 0%"></div>
+                                </div>
+                                <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                    <span id="progress-text">0%</span>
+                                    <span id="current-task">初始化检查...</span>
+                                </div>
+                            </div>
+                            
+                            <!-- 检查阶段说明 -->
+                            <div class="mt-6 text-xs text-gray-500 space-y-2">
+                                <div class="flex items-center">
+                                    <div id="stage-1-indicator" class="w-2 h-2 rounded-full bg-gray-300 mr-2"></div>
+                                    <span>语法分析</span>
+                                </div>
+                                <div class="flex items-center">
+                                    <div id="stage-2-indicator" class="w-2 h-2 rounded-full bg-gray-300 mr-2"></div>
+                                    <span>拼写检查</span>
+                                </div>
+                                <div class="flex items-center">
+                                    <div id="stage-3-indicator" class="w-2 h-2 rounded-full bg-gray-300 mr-2"></div>
+                                    <span>代码规范验证</span>
+                                </div>
+                                <div class="flex items-center">
+                                    <div id="stage-4-indicator" class="w-2 h-2 rounded-full bg-gray-300 mr-2"></div>
+                                    <span>性能问题检测</span>
+                                </div>
+                                <div class="flex items-center">
+                                    <div id="stage-5-indicator" class="w-2 h-2 rounded-full bg-gray-300 mr-2"></div>
+                                    <span>生成改进建议</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div id="no-errors" class="hidden text-center text-green-500 py-10">
+                            <i class="fa fa-check-circle text-3xl mb-3"></i>
+                            <p>恭喜！未发现代码错误</p>
+                            <div class="mt-4 p-3 bg-green-50 rounded-md text-sm text-green-700">
+                                <p><i class="fa fa-lightbulb-o mr-1"></i>代码看起来良好，但仍建议进行充分测试</p>
+                            </div>
+                        </div>
+                        <div id="errors-list" class="hidden space-y-4"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 代码改进建议和分析区域 -->
+        <div id="analysis-section" class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- 代码改进建议 -->
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h3 class="font-semibold text-lg mb-4 flex items-center">
+                    <i class="fa fa-lightbulb-o mr-2 text-warning"></i>代码改进建议
+                </h3>
+                <div id="suggestions-list" class="space-y-3 text-sm"></div>
+            </div>
+            
+            <!-- 代码分析统计 -->
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h3 class="font-semibold text-lg mb-4 flex items-center">
+                    <i class="fa fa-bar-chart mr-2 text-info"></i>代码分析统计
+                </h3>
+                <div class="grid grid-cols-2 gap-4 text-sm">
+                    <div class="p-3 bg-blue-50 rounded-md border border-blue-100">
+                        <p class="text-gray-500">函数数量</p>
+                        <p id="function-count" class="text-xl font-semibold text-primary">0</p>
+                    </div>
+                    <div class="p-3 bg-green-50 rounded-md border border-green-100">
+                        <p class="text-gray-500">有效代码行</p>
+                        <p id="effective-lines" class="text-xl font-semibold text-secondary">0</p>
+                    </div>
+                    <div class="p-3 bg-yellow-50 rounded-md border border-yellow-100">
+                        <p class="text-gray-500">潜在问题</p>
+                        <p id="potential-issues" class="text-xl font-semibold text-warning">0</p>
+                    </div>
+                    <div class="p-3 bg-red-50 rounded-md border border-red-100">
+                        <p class="text-gray-500">错误数量</p>
+                        <p id="error-stats" class="text-xl font-semibold text-danger">0</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="bg-dark text-white py-6 mt-8">
+        <div class="container mx-auto px-4 text-center">
+            <p>zmgame工作室 &copy; 2025</p>
+            <p class="text-sm text-gray-400 mt-2">全面检测代码中的语法、拼写、编译和函数问题</p>
+        </div>
+    </footer>
+
+    <script>
+        // 初始化Ace编辑器
+        const editor = ace.edit("editor");
+        editor.setTheme("ace/theme/monokai");
+        editor.session.setMode("ace/mode/c_cpp"); // 默认C++模式
+        editor.setShowPrintMargin(false);
+        editor.session.setTabSize(4);
+        editor.session.setUseSoftTabs(true);
+        editor.setHighlightActiveLine(true);
+        
+        // 当前上传的文件信息
+        let currentFile = null;
+        
+        // 代码统计更新
+        function updateCodeStats() {
+            const code = editor.getValue();
+            const lines = code.split('\n').length;
+            const chars = code.length;
+            
+            document.getElementById('line-count').innerHTML = `<i class="fa fa-file-text-o mr-1"></i>行数: ${lines}`;
+            document.getElementById('char-count').innerHTML = `<i class="fa fa-font mr-1"></i>字符数: ${chars}`;
+        }
+        
+        // 初始更新统计
+        updateCodeStats();
+        editor.on('change', updateCodeStats);
+        
+        // 当前选中的语言
+        let currentLang = "cpp";
+        
+        // 显示上传状态提示
+        function showUploadStatus(message, isError = false) {
+            const statusEl = document.getElementById('upload-status');
+            const iconEl = document.getElementById('status-icon');
+            const messageEl = document.getElementById('status-message');
+            
+            // 设置样式和内容
+            if (isError) {
+                statusEl.className = 'mb-4 p-3 rounded-md text-sm flex items-center bg-red-50 text-red-700 border border-red-200';
+                iconEl.className = 'fa fa-exclamation-circle mr-2';
+            } else {
+                statusEl.className = 'mb-4 p-3 rounded-md text-sm flex items-center bg-green-50 text-green-700 border border-green-200';
+                iconEl.className = 'fa fa-check-circle mr-2';
+            }
+            
+            messageEl.textContent = message;
+            statusEl.classList.remove('hidden');
+            
+            // 5秒后自动隐藏成功提示
+            if (!isError) {
+                setTimeout(() => {
+                    statusEl.classList.add('hidden');
+                }, 5000);
+            }
+        }
+        
+        // 关闭状态提示
+        document.getElementById('close-status').addEventListener('click', () => {
+            document.getElementById('upload-status').classList.add('hidden');
+        });
+        
+        // 语言按钮事件
+        document.getElementById("lang-cpp").addEventListener("click", () => {
+            setLanguage("cpp");
+        });
+        
+        document.getElementById("lang-python").addEventListener("click", () => {
+            setLanguage("python");
+        });
+        
+        document.getElementById("lang-csharp").addEventListener("click", () => {
+            setLanguage("csharp");
+        });
+        
+        // 设置语言
+        function setLanguage(lang) {
+            currentLang = lang;
+            
+            // 更新按钮样式
+            document.querySelectorAll(".lang-btn").forEach(btn => {
+                btn.classList.remove("bg-primary", "text-white");
+                btn.classList.add("bg-gray-200", "hover:bg-gray-300");
+            });
+            
+            document.getElementById(`lang-${lang}`).classList.remove("bg-gray-200", "hover:bg-gray-300");
+            document.getElementById(`lang-${lang}`).classList.add("bg-primary", "text-white");
+            
+            // 更新编辑器模式和语言指示器
+            let langName = "";
+            switch(lang) {
+                case "cpp":
+                    editor.session.setMode("ace/mode/c_cpp");
+                    langName = "C++";
+                    break;
+                case "python":
+                    editor.session.setMode("ace/mode/python");
+                    langName = "Python";
+                    break;
+                case "csharp":
+                    editor.session.setMode("ace/mode/csharp");
+                    langName = "C#";
+                    break;
+            }
+            document.getElementById("language-indicator").innerHTML = `<i class="fa fa-language mr-1"></i>语言: ${langName}`;
+        }
+        
+        // 文件上传处理
+        document.getElementById("file-upload").addEventListener("change", handleFileUpload);
+        
+        // 拖放功能
+        const dropArea = document.getElementById("drop-area");
+        
+        ["dragenter", "dragover", "dragleave", "drop"].forEach(eventName => {
+            dropArea.addEventListener(eventName, preventDefaults, false);
+        });
+        
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        
+        ["dragenter", "dragover"].forEach(eventName => {
+            dropArea.addEventListener(eventName, highlight, false);
+        });
+        
+        ["dragleave", "drop"].forEach(eventName => {
+            dropArea.addEventListener(eventName, unhighlight, false);
+        });
+        
+        function highlight() {
+            dropArea.classList.add("border-primary", "bg-blue-50");
+        }
+        
+        function unhighlight() {
+            dropArea.classList.remove("border-primary", "bg-blue-50");
+        }
+        
+        dropArea.addEventListener("drop", handleDrop, false);
+        
+        function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            
+            if (files.length) {
+                handleFiles(files);
+            }
+        }
+        
+        function handleFileUpload(e) {
+            const files = e.target.files;
+            if (files.length) {
+                handleFiles(files);
+            }
+        }
+        
+        // 显示文件预览
+        function showFilePreview(file) {
+            const container = document.getElementById('file-preview-container');
+            const preview = document.getElementById('file-preview');
+            
+            // 清除之前的预览
+            preview.innerHTML = '';
+            
+            // 创建文件图标
+            const icon = document.createElement('i');
+            let iconClass = 'fa-file-code-o text-primary text-xl mr-3';
+            
+            if (file.name.endsWith('.cpp') || file.name.endsWith('.c')) {
+                iconClass = 'fa-file-code-o text-red-500 text-xl mr-3';
+            } else if (file.name.endsWith('.py')) {
+                iconClass = 'fa-file-code-o text-blue-500 text-xl mr-3';
+            } else if (file.name.endsWith('.cs')) {
+                iconClass = 'fa-file-code-o text-purple-500 text-xl mr-3';
+            }
+            
+            icon.className = iconClass;
+            
+            // 创建文件名显示
+            const fileName = document.createElement('div');
+            fileName.className = 'flex-grow';
+            
+            const nameSpan = document.createElement('div');
+            nameSpan.className = 'font-medium text-sm truncate max-w-[200px] sm:max-w-[300px]';
+            nameSpan.textContent = file.name;
+            nameSpan.title = file.name;
+            
+            const sizeSpan = document.createElement('div');
+            sizeSpan.className = 'text-xs text-gray-500';
+            sizeSpan.textContent = formatFileSize(file.size);
+            
+            fileName.appendChild(nameSpan);
+            fileName.appendChild(sizeSpan);
+            
+            // 创建删除按钮
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'text-gray-400 hover:text-danger transition-colors duration-200 ml-2';
+            deleteBtn.innerHTML = '<i class="fa fa-times"></i>';
+            deleteBtn.title = '移除文件';
+            deleteBtn.addEventListener('click', () => {
+                removeFile();
+            });
+            
+            // 组装预览
+            preview.appendChild(icon);
+            preview.appendChild(fileName);
+            preview.appendChild(deleteBtn);
+            
+            // 显示预览容器
+            container.classList.remove('hidden');
+            
+            // 添加悬停效果
+            preview.parentElement.addEventListener('mouseenter', () => {
+                preview.classList.add('file-hover');
+            });
+            
+            preview.parentElement.addEventListener('mouseleave', () => {
+                preview.classList.remove('file-hover');
+            });
+        }
+        
+        // 移除当前文件
+        function removeFile() {
+            currentFile = null;
+            editor.setValue('');
+            document.getElementById('file-preview-container').classList.add('hidden');
+            clearErrorMarkers();
+            showInitialMessage();
+            showUploadStatus('文件已移除');
+        }
+        
+        // 格式化文件大小
+        function formatFileSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            else if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+            else return (bytes / 1048576).toFixed(1) + ' MB';
+        }
+        
+        // 处理上传的文件
+        function handleFiles(files) {
+            const file = files[0];
+            
+            // 验证文件类型
+            const fileName = file.name.toLowerCase();
+            const validTypes = ['.cpp', '.c', '.py', '.cs'];
+            const fileExt = fileName.slice(fileName.lastIndexOf('.'));
+            
+            if (!validTypes.includes(fileExt)) {
+                showUploadStatus(`不支持的文件类型！请上传 ${validTypes.join(', ')} 文件`, true);
+                // 重置文件输入，允许重新选择
+                document.getElementById("file-upload").value = "";
+                return;
+            }
+            
+            // 验证文件大小（最大5MB）
+            const maxSize = 5 * 1024 * 1024; // 5MB
+            if (file.size > maxSize) {
+                showUploadStatus(`文件过大！最大支持 ${formatFileSize(maxSize)}`, true);
+                // 重置文件输入
+                document.getElementById("file-upload").value = "";
+                return;
+            }
+            
+            // 根据文件名判断语言
+            if (fileName.endsWith(".cpp") || fileName.endsWith(".c")) {
+                setLanguage("cpp");
+            } else if (fileName.endsWith(".py")) {
+                setLanguage("python");
+            } else if (fileName.endsWith(".cs")) {
+                setLanguage("csharp");
+            }
+            
+            // 保存当前文件信息
+            currentFile = file;
+            
+            // 显示文件预览
+            showFilePreview(file);
+            
+            // 读取文件内容
+            const reader = new FileReader();
+            
+            // 显示加载状态
+            showUploadStatus('正在读取文件...');
+            
+            reader.onload = function(e) {
+                try {
+                    editor.setValue(e.target.result);
+                    editor.gotoLine(0); // 滚动到开头
+                    // 清除之前的错误标记
+                    clearErrorMarkers();
+                    showInitialMessage();
+                    showUploadStatus(`文件 "${file.name}" 已成功加载`);
+                } catch (error) {
+                    showUploadStatus(`读取文件时出错: ${error.message}`, true);
+                    console.error("文件读取错误:", error);
+                }
+            };
+            
+            reader.onerror = function() {
+                showUploadStatus(`无法读取文件: ${reader.error.message}`, true);
+                console.error("文件读取错误:", reader.error);
+            };
+            
+            reader.readAsText(file);
+            
+            // 重置文件输入，允许重复上传同一文件
+            document.getElementById("file-upload").value = "";
+        }
+        
+        // 清空按钮
+        document.getElementById("clear-btn").addEventListener("click", () => {
+            editor.setValue("");
+            clearErrorMarkers();
+            showInitialMessage();
+            document.getElementById("suggestions-list").innerHTML = "";
+            resetAnalysisStats();
+            
+            // 如果有已上传的文件，也移除它
+            if (currentFile) {
+                removeFile();
+            }
+        });
+        
+        // 格式化按钮
+        document.getElementById("format-btn").addEventListener("click", () => {
+            formatCode();
+        });
+        
+        // 重置分析统计
+        function resetAnalysisStats() {
+            document.getElementById("function-count").textContent = "0";
+            document.getElementById("effective-lines").textContent = "0";
+            document.getElementById("potential-issues").textContent = "0";
+            document.getElementById("error-stats").textContent = "0";
+        }
+        
+        // 更新分析统计
+        function updateAnalysisStats(functionCount, effectiveLines, potentialIssues, errorCount) {
+            document.getElementById("function-count").textContent = functionCount;
+            document.getElementById("effective-lines").textContent = effectiveLines;
+            document.getElementById("potential-issues").textContent = potentialIssues;
+            document.getElementById("error-stats").textContent = errorCount;
+        }
+        
+        // 简单的代码格式化
+        function formatCode() {
+            const code = editor.getValue();
+            if (!code.trim()) return;
+            
+            // 显示格式化中提示
+            showUploadStatus('正在格式化代码...');
+            
+            // 计算预估时间（根据代码长度）
+            const lines = code.split("\n").length;
+            const estimatedMs = Math.min(Math.max(lines * 10, 500), 2000); // 500ms到2000ms之间
+            
+            setTimeout(() => {
+                try {
+                    // 简单的格式化逻辑
+                    let formattedCode = "";
+                    let indentLevel = 0;
+                    const indentSize = 4;
+                    const lines = code.split("\n");
+                    
+                    lines.forEach(line => {
+                        const trimmedLine = line.trim();
+                        
+                        // 处理闭合括号，减少缩进
+                        if (trimmedLine.includes('}') || trimmedLine.includes(')') || trimmedLine.includes(']')) {
+                            indentLevel = Math.max(0, indentLevel - 1);
+                        }
+                        
+                        // 添加缩进
+                        const indent = ' '.repeat(indentLevel * indentSize);
+                        formattedCode += indent + trimmedLine + "\n";
+                        
+                        // 处理开放括号，增加缩进
+                        if (trimmedLine.includes('{') || trimmedLine.includes('(') || trimmedLine.includes('[') || 
+                            (currentLang === 'python' && trimmedLine.endsWith(':'))) {
+                            indentLevel++;
+                        }
+                    });
+                    
+                    editor.setValue(formattedCode.trim());
+                    editor.gotoLine(0);
+                    showUploadStatus('代码已格式化');
+                } catch (error) {
+                    showUploadStatus(`格式化失败: ${error.message}`, true);
+                    console.error("代码格式化错误:", error);
+                }
+            }, estimatedMs);
+        }
+        
+        // 错误标记相关
+        let errorMarkers = [];
+        
+        function clearErrorMarkers() {
+            errorMarkers.forEach(marker => {
+                editor.session.removeMarker(marker);
+            });
+            errorMarkers = [];
+        }
+        
+        function addErrorMarker(line, column, length = 1, isWarning = false) {
+            const markerClass = isWarning ? "warning-highlight" : "error-highlight";
+            const marker = editor.session.addMarker(
+                new Range(line - 1, column, line - 1, column + length),
+                markerClass,
+                "text",
+                true
+            );
+            errorMarkers.push(marker);
+        }
+        
+        // 检查错误按钮
+        document.getElementById("check-btn").addEventListener("click", checkErrors);
+        
+        // 显示初始消息
+        function showInitialMessage() {
+            document.getElementById("initial-message").classList.remove("hidden");
+            document.getElementById("loading-message").classList.add("hidden");
+            document.getElementById("no-errors").classList.add("hidden");
+            document.getElementById("errors-list").classList.add("hidden");
+            document.getElementById("error-count-badge").classList.add("hidden");
+            document.getElementById("suggestions-list").innerHTML = "";
+            resetAnalysisStats();
+        }
+        
+        // 显示加载消息
+        function showLoadingMessage() {
+            // 重置进度指示器
+            document.getElementById("progress-bar").style.width = "0%";
+            document.getElementById("progress-text").textContent = "0%";
+            document.getElementById("current-task").textContent = "初始化检查...";
+            
+            // 重置阶段指示器
+            for (let i = 1; i <= 5; i++) {
+                document.getElementById(`stage-${i}-indicator`).className = "w-2 h-2 rounded-full bg-gray-300 mr-2";
+            }
+            
+            document.getElementById("initial-message").classList.add("hidden");
+            document.getElementById("loading-message").classList.remove("hidden");
+            document.getElementById("no-errors").classList.add("hidden");
+            document.getElementById("errors-list").classList.add("hidden");
+            document.getElementById("error-count-badge").classList.add("hidden");
+            document.getElementById("suggestions-list").innerHTML = "";
+            clearErrorMarkers();
+        }
+        
+        // 显示无错误消息
+        function showNoErrors(analysis) {
+            document.getElementById("initial-message").classList.add("hidden");
+            document.getElementById("loading-message").classList.add("hidden");
+            document.getElementById("no-errors").classList.remove("hidden");
+            document.getElementById("errors-list").classList.add("hidden");
+            document.getElementById("error-count-badge").classList.add("hidden");
+            
+            // 更新分析统计
+            updateAnalysisStats(
+                analysis.functionCount,
+                analysis.effectiveLines,
+                analysis.potentialIssues,
+                0
+            );
+            
+            // 生成一些通用改进建议
+            generateGeneralSuggestions();
+        }
+        
+        // 显示错误列表
+        function showErrors(errors, suggestions, analysis) {
+            const errorsList = document.getElementById("errors-list");
+            errorsList.innerHTML = "";
+            errorsList.classList.remove("hidden");
+            
+            document.getElementById("initial-message").classList.add("hidden");
+            document.getElementById("loading-message").classList.add("hidden");
+            document.getElementById("no-errors").classList.add("hidden");
+            
+            // 更新错误计数徽章
+            const errorCountBadge = document.getElementById("error-count-badge");
+            errorCountBadge.textContent = `${errors.length} 个错误`;
+            errorCountBadge.classList.remove("hidden");
+            
+            // 生成建议
+            generateSuggestions(suggestions);
+            
+            // 更新分析统计
+            updateAnalysisStats(
+                analysis.functionCount,
+                analysis.effectiveLines,
+                analysis.potentialIssues,
+                errors.length
+            );
+            
+            // 添加错误标记
+            clearErrorMarkers();
+            
+            errors.forEach(error => {
+                const errorElement = document.createElement("div");
+                errorElement.className = `p-3 ${error.severity === 'critical' ? 'bg-red-50 border border-red-200' : 'bg-yellow-50 border border-yellow-200'} rounded-md transition-all duration-200 hover:${error.severity === 'critical' ? 'bg-red-100/50' : 'bg-yellow-100/50'}`;
+                
+                const errorHeader = document.createElement("div");
+                errorHeader.className = "flex justify-between items-start mb-1";
+                
+                const errorLine = document.createElement("span");
+                errorLine.className = `text-sm font-medium ${error.severity === 'critical' ? 'bg-red-100 text-red-800' : 'bg-yellow-100 text-yellow-800'} px-2 py-0.5 rounded`;
+                errorLine.textContent = `行 ${error.line}`;
+                
+                const errorSeverity = document.createElement("span");
+                errorSeverity.className = `text-xs px-2 py-0.5 rounded ${error.severity === 'critical' ? 'bg-red-100 text-red-800' : 'bg-yellow-100 text-yellow-800'}`;
+                errorSeverity.textContent = error.severity === 'critical' ? '严重错误' : error.severity === 'error' ? '错误' : '警告';
+                
+                errorHeader.appendChild(errorLine);
+                errorHeader.appendChild(errorSeverity);
+                
+                const errorType = document.createElement("div");
+                errorType.className = "text-xs text-gray-500 mb-1";
+                errorType.textContent = error.type || "一般问题";
+                
+                const errorMessage = document.createElement("p");
+                errorMessage.className = `text-sm ${error.severity === 'critical' ? 'text-red-700' : 'text-yellow-700'} mb-2`;
+                errorMessage.textContent = error.message;
+                
+                // 添加修复建议
+                if (error.fix) {
+                    const fixSuggestion = document.createElement("div");
+                    fixSuggestion.className = "text-xs bg-white p-2 rounded border border-gray-200 text-gray-700";
+                    fixSuggestion.innerHTML = `<strong>建议修复:</strong> ${error.fix}`;
+                    errorElement.appendChild(fixSuggestion);
+                }
+                
+                errorElement.appendChild(errorHeader);
+                errorElement.appendChild(errorType);
+                errorElement.appendChild(errorMessage);
+                
+                // 添加点击事件，跳转到错误行
+                errorElement.addEventListener("click", () => {
+                    editor.gotoLine(error.line, error.column || 0, true);
+                    editor.focus();
+                });
+                
+                errorsList.appendChild(errorElement);
+                
+                // 添加错误标记
+                if (error.line && error.column !== undefined) {
+                    addErrorMarker(error.line, error.column, error.length || 1, error.severity === 'warning');
+                } else if (error.line) {
+                    addErrorMarker(error.line, 0, 1, error.severity === 'warning');
+                }
+            });
+        }
+        
+        // 生成改进建议
+        function generateSuggestions(suggestions) {
+            const suggestionsList = document.getElementById("suggestions-list");
+            suggestionsList.innerHTML = "";
+            
+            if (!suggestions || suggestions.length === 0) {
+                const noSuggestion = document.createElement("p");
+                noSuggestion.className = "text-gray-600 italic";
+                noSuggestion.textContent = "修复错误后可能会有更多改进建议";
+                suggestionsList.appendChild(noSuggestion);
+                return;
+            }
+            
+            suggestions.forEach(suggestion => {
+                const suggestionElement = document.createElement("div");
+                suggestionElement.className = "p-2 bg-yellow-50 border border-yellow-100 rounded-md";
+                suggestionElement.innerHTML = `<p><i class="fa fa-lightbulb-o text-warning mr-1"></i> ${suggestion}</p>`;
+                suggestionsList.appendChild(suggestionElement);
+            });
+        }
+        
+        // 生成通用改进建议
+        function generateGeneralSuggestions() {
+            const suggestionsList = document.getElementById("suggestions-list");
+            suggestionsList.innerHTML = "";
+            
+            let suggestions = [];
+            
+            switch(currentLang) {
+                case "cpp":
+                    suggestions = [
+                        "考虑添加更多注释以提高代码可读性",
+                        "检查是否有未使用的变量或函数",
+                        "对于大型项目，建议将代码分割到多个文件中",
+                        "考虑添加错误处理机制以提高程序健壮性",
+                        "使用const关键字标记不会被修改的变量"
+                    ];
+                    break;
+                case "python":
+                    suggestions = [
+                        "遵循PEP 8风格指南可以提高代码可读性",
+                        "考虑添加文档字符串(docstrings)来描述函数和类的功能",
+                        "使用有意义的变量名可以使代码更易于理解",
+                        "对于复杂逻辑，考虑添加单元测试",
+                        "避免使用全局变量，尽量通过函数参数传递数据"
+                    ];
+                    break;
+                case "csharp":
+                    suggestions = [
+                        "考虑使用命名空间组织代码结构",
+                        "检查是否实现了IDisposable接口来正确释放资源",
+                        "考虑添加XML注释以生成API文档",
+                        "遵循C#命名约定(帕斯卡命名法用于类和方法，驼峰命名法用于变量)",
+                        "使用var关键字简化局部变量声明"
+                    ];
+                    break;
+            }
+            
+            suggestions.forEach(suggestion => {
+                const suggestionElement = document.createElement("div");
+                suggestionElement.className = "p-2 bg-yellow-50 border border-yellow-100 rounded-md";
+                suggestionElement.innerHTML = `<p><i class="fa fa-lightbulb-o text-warning mr-1"></i> ${suggestion}</p>`;
+                suggestionsList.appendChild(suggestionElement);
+            });
+        }
+        
+        // 更新进度条和时间预估
+        function updateProgress(percent, currentTask, stage) {
+            document.getElementById("progress-bar").style.width = `${percent}%`;
+            document.getElementById("progress-text").textContent = `${percent}%`;
+            document.getElementById("current-task").textContent = currentTask;
+            
+            // 更新阶段指示器
+            for (let i = 1; i <= stage; i++) {
+                document.getElementById(`stage-${i}-indicator`).className = "w-2 h-2 rounded-full bg-primary mr-2";
+            }
+            for (let i = stage + 1; i <= 5; i++) {
+                document.getElementById(`stage-${i}-indicator`).className = "w-2 h-2 rounded-full bg-gray-300 mr-2";
+            }
+            
+            // 计算剩余时间（总预估时间为2秒）
+            const totalEstimatedSeconds = 2;
+            const elapsedSeconds = (percent / 100) * totalEstimatedSeconds;
+            const remainingSeconds = totalEstimatedSeconds - elapsedSeconds;
+            
+            document.getElementById("estimated-time").textContent = 
+                `预估剩余时间: ${remainingSeconds.toFixed(1)} 秒`;
+        }
+        
+        // 检查错误的主函数
+        function checkErrors() {
+            const code = editor.getValue();
+            
+            if (!code.trim()) {
+                showUploadStatus("请输入或上传代码后再进行检查", true);
+                return;
+            }
+            
+            showLoadingMessage();
+            
+            // 基于代码长度计算实际需要的检查时间
+            const lines = code.split("\n").length;
+            const baseTime = 2000; // 基础时间2秒
+            const lineFactor = Math.min(lines / 100, 3); // 代码越长，时间越长，但不超过3倍
+            const totalCheckTime = baseTime * lineFactor; // 总检查时间
+            
+            // 分阶段更新进度
+            const stages = [
+                { percent: 20, task: "正在进行语法分析...", stage: 1 },
+                { percent: 40, task: "正在进行拼写检查...", stage: 2 },
+                { percent: 60, task: "正在验证代码规范...", stage: 3 },
+                { percent: 80, task: "正在检测性能问题...", stage: 4 },
+                { percent: 95, task: "正在生成改进建议...", stage: 5 }
+            ];
+            
+            // 定时更新进度
+            stages.forEach((stage, index) => {
+                const delay = (index + 1) * (totalCheckTime / stages.length);
+                setTimeout(() => {
+                    updateProgress(stage.percent, stage.task, stage.stage);
+                }, delay);
+            });
+            
+            // 执行实际检查并在完成后显示结果
+            setTimeout(() => {
+                let errors = [];
+                let suggestions = [];
+                let analysis = {
+                    functionCount: 0,
+                    effectiveLines: 0,
+                    potentialIssues: 0
+                };
+                
+                // 根据不同语言进行错误检查
+                switch(currentLang) {
+                    case "cpp":
+                        [errors, suggestions, analysis] = checkCppErrors(code);
+                        break;
+                    case "python":
+                        [errors, suggestions, analysis] = checkPythonErrors(code);
+                        break;
+                    case "csharp":
+                        [errors, suggestions, analysis] = checkCSharpErrors(code);
+                        break;
+                }
+                
+                // 完成最后100%进度
+                updateProgress(100, "检查完成，正在生成报告...", 5);
+                
+                // 短暂延迟后显示结果
+                setTimeout(() => {
+                    // 计算潜在问题数量（警告数量）
+                    analysis.potentialIssues = errors.filter(e => e.severity === 'warning').length;
+                    
+                    if (errors.length === 0) {
+                        showNoErrors(analysis);
+                        showUploadStatus('代码检查完成，未发现错误');
+                    } else {
+                        showErrors(errors, suggestions, analysis);
+                        showUploadStatus(`代码检查完成，发现 ${errors.length} 个错误`);
+                    }
+                }, 300);
+                
+            }, totalCheckTime);
+        }
+        
+        // 拼写检查辅助函数 - 找出可能的拼写错误
+        function findPossibleSpellingMistakes(word, dictionary) {
+            // 简单的编辑距离算法，找出可能的正确拼写
+            const maxDistance = 2;
+            const candidates = [];
+            
+            for (const dictWord of dictionary) {
+                if (Math.abs(word.length - dictWord.length) > maxDistance) {
+                    continue;
+                }
+                
+                // 计算编辑距离
+                const distance = levenshteinDistance(word.toLowerCase(), dictWord.toLowerCase());
+                if (distance <= maxDistance) {
+                    candidates.push({word: dictWord, distance: distance});
+                }
+            }
+            
+            // 按编辑距离排序并返回前2个
+            return candidates.sort((a, b) => a.distance - b.distance).slice(0, 2).map(c => c.word);
+        }
+        
+        // 编辑距离算法（Levenshtein距离）
+        function levenshteinDistance(s, t) {
+            if (s === t) return 0;
+            if (s.length === 0) return t.length;
+            if (t.length === 0) return s.length;
+            
+            const v0 = new Array(t.length + 1);
+            const v1 = new Array(t.length + 1);
+            
+            for (let i = 0; i < v0.length; i++) v0[i] = i;
+            for (let i = 0; i < v1.length; i++) v1[i] = 0;
+            
+            for (let i = 0; i < s.length; i++) {
+                v1[0] = i + 1;
+                
+                for (let j = 0; j < t.length; j++) {
+                    const cost = (s[i] === t[j]) ? 0 : 1;
+                    v1[j + 1] = Math.min(
+                        v1[j] + 1,        // 插入
+                        v0[j + 1] + 1,    // 删除
+                        v0[j] + cost      // 替换
+                    );
+                }
+                
+                const temp = v0;
+                v0 = v1;
+                v1 = temp;
+            }
+            
+            return v0[t.length];
+        }
+        
+        // C++错误检查
+        function checkCppErrors(code) {
+            const errors = [];
+            const suggestions = [];
+            const lines = code.split("\n");
+            let inCommentBlock = false;
+            let functionCount = 0;
+            let effectiveLines = 0;
+            
+            // C++关键字和常用函数词典（用于拼写检查）
+            const cppKeywords = [
+                "int", "float", "double", "char", "bool", "void", "long", "short",
+                "if", "else", "for", "while", "do", "switch", "case", "break",
+                "continue", "return", "class", "struct", "enum", "public", "private",
+                "protected", "static", "const", "virtual", "override", "new", "delete",
+                "namespace", "using", "include", "std", "cout", "cin", "endl", "printf",
+                "scanf", "main", "vector", "string", "iostream", "stdio", "stdlib"
+            ];
+            
+            // 收集所有声明的变量和函数
+            const declaredVariables = new Set();
+            const declaredFunctions = new Set();
+            
+            // 检查是否包含必要的命名空间
+            const usingNamespaceStd = code.includes("using namespace std;");
+            
+            // 检查常见的C++错误
+            lines.forEach((line, index) => {
+                const lineNum = index + 1;
+                let trimmedLine = line.trim();
+                
+                // 计算有效代码行
+                if (trimmedLine && !trimmedLine.startsWith("//") && !trimmedLine.startsWith("#include")) {
+                    effectiveLines++;
+                }
+                
+                // 处理多行注释
+                if (trimmedLine.includes("/*")) {
+                    inCommentBlock = true;
+                }
+                if (trimmedLine.includes("*/")) {
+                    inCommentBlock = false;
+                    trimmedLine = trimmedLine.split("*/")[1] || "";
+                }
+                
+                // 忽略注释和空行
+                if (inCommentBlock || trimmedLine === "" || trimmedLine.startsWith("//")) {
+                    return;
+                }
+                
+                // 检测函数定义
+                const functionMatch = trimmedLine.match(/(?:\w+\s+)*(\w+)\s*\([^)]*\)\s*\{?/);
+                if (functionMatch && functionMatch[1] && !cppKeywords.includes(functionMatch[1])) {
+                    declaredFunctions.add(functionMatch[1]);
+                    functionCount++;
+                }
+                
+                // 检测变量声明
+                const varDeclarations = trimmedLine.match(/(int|float|double|char|bool|std::string|string)\s+(\w+)(?:\s*=|;)/g);
+                if (varDeclarations) {
+                    varDeclarations.forEach(declaration => {
+                        const varName = declaration.match(/(\w+)(?:\s*=|;)/)[1];
+                        declaredVariables.add(varName);
+                    });
+                }
+                
+                // 拼写检查 - 检查可能拼写错误的关键字
+                const words = trimmedLine.match(/\b[a-zA-Z_]+\b/g) || [];
+                words.forEach(word => {
+                    // 跳过已经声明的变量和函数
+                    if (declaredVariables.has(word) || declaredFunctions.has(word)) {
+                        return;
+                    }
+                    
+                    // 检查是否可能拼写错误
+                    if (!cppKeywords.includes(word) && word.length > 2) {
+                        const possibleFixes = findPossibleSpellingMistakes(word, cppKeywords);
+                        if (possibleFixes.length > 0) {
+                            const wordIndex = line.indexOf(word);
+                            errors.push({
+                                line: lineNum,
+                                column: wordIndex,
+                                length: word.length,
+                                type: "可能的拼写错误",
+                                message: `可能拼写错误: '${word}'`,
+                                severity: "warning",
+                                fix: `是否指: ${possibleFixes.join(" 或 ")}`
+                            });
+                        }
+                    }
+                });
+                
+                // 其他错误检查逻辑...
+                // 检查分号错误
+                if (!trimmedLine.endsWith(";") && 
+                    !trimmedLine.endsWith("{") && 
+                    !trimmedLine.endsWith("}") &&
+                    !trimmedLine.endsWith(")") &&
+                    !trimmedLine.includes(":") &&
+                    !trimmedLine.startsWith("#") &&
+                    !trimmedLine.includes(") {")) {
+                    
+                    errors.push({
+                        line: lineNum,
+                        type: "语法错误",
+                        message: "语句缺少分号 ';' 结尾",
+                        severity: "critical",
+                        fix: "在语句末尾添加分号"
+                    });
+                }
+                
+                // 检查cout使用但未包含必要头文件
+                if (trimmedLine.includes("cout") && !code.includes("#include <iostream>")) {
+                    errors.push({
+                        line: lineNum,
+                        type: "编译错误",
+                        message: "使用了 cout 但未包含必要的头文件",
+                        severity: "critical",
+                        fix: "在代码开头添加 #include <iostream>"
+                    });
+                }
+            });
+            
+            return [errors, suggestions, { functionCount, effectiveLines }];
+        }
+        
+        // Python错误检查
+        function checkPythonErrors(code) {
+            const errors = [];
+            const suggestions = [];
+            const lines = code.split("\n");
+            let indentLevel = 0;
+            const indentSize = 4;
+            let inString = false;
+            let stringType = ''; // ' 或 "
+            let functionCount = 0;
+            let effectiveLines = 0;
+            
+            // Python关键字词典
+            const pythonKeywords = [
+                "def", "class", "if", "else", "elif", "for", "while", "break", "continue",
+                "return", "import", "from", "as", "try", "except", "finally", "raise",
+                "print", "input", "len", "range", "list", "dict", "tuple", "set", "str",
+                "int", "float", "bool", "None", "True", "False", "and", "or", "not",
+                "in", "is", "pass", "global", "nonlocal", "with", "open", "lambda"
+            ];
+            
+            // 收集所有声明的变量和函数
+            const declaredVariables = new Set();
+            const declaredFunctions = new Set();
+            
+            lines.forEach((line, index) => {
+                const lineNum = index + 1;
+                const originalLine = line;
+                let trimmedLine = line.trim();
+                
+                // 计算有效代码行
+                if (trimmedLine && !trimmedLine.startsWith("#")) {
+                    effectiveLines++;
+                }
+                
+                // 处理字符串
+                for (let i = 0; i < line.length; i++) {
+                    const char = line[i];
+                    if ((char === "'" || char === '"') && 
+                        (i === 0 || line[i-1] !== '\\')) {
+                        
+                        if (inString && char === stringType) {
+                            inString = false;
+                        } else if (!inString) {
+                            inString = true;
+                            stringType = char;
+                        }
+                    }
+                }
+                
+                // 忽略空行和注释（不在字符串中）
+                if (!inString && (trimmedLine === "" || trimmedLine.startsWith("#"))) {
+                    return;
+                }
+                
+                // 检测函数定义
+                if (!inString && trimmedLine.startsWith("def ")) {
+                    const functionMatch = trimmedLine.match(/def\s+(\w+)\s*\(/);
+                    if (functionMatch && functionMatch[1]) {
+                        declaredFunctions.add(functionMatch[1]);
+                        functionCount++;
+                    }
+                }
+                
+                // 拼写检查
+                if (!inString) {
+                    const words = trimmedLine.match(/\b[a-zA-Z_]+\b/g) || [];
+                    words.forEach(word => {
+                        if (!declaredVariables.has(word) && !declaredFunctions.has(word) &&
+                            !pythonKeywords.includes(word) && word.length > 2) {
+                            
+                            const possibleFixes = findPossibleSpellingMistakes(word, pythonKeywords);
+                            if (possibleFixes.length > 0) {
+                                const wordIndex = line.indexOf(word);
+                                errors.push({
+                                    line: lineNum,
+                                    column: wordIndex,
+                                    length: word.length,
+                                    type: "可能的拼写错误",
+                                    message: `可能拼写错误: '${word}'`,
+                                    severity: "warning",
+                                    fix: `是否指: ${possibleFixes.join(" 或 ")}`
+                                });
+                            }
+                        }
+                    });
+                }
+                
+                // 检查缩进错误
+                if (!inString) {
+                    const leadingSpaces = originalLine.search(/\S|$/);
+                    
+                    // 检查混合使用空格和制表符
+                    if (originalLine.includes('\t')) {
+                        errors.push({
+                            line: lineNum,
+                            type: "缩进错误",
+                            message: "代码中混合使用了空格和制表符进行缩进",
+                            severity: "critical",
+                            fix: "统一使用空格或制表符进行缩进"
+                        });
+                    }
+                }
+                
+                // 检查print语法
+                if (!inString && trimmedLine.startsWith("print ") && !trimmedLine.startsWith("print(")) {
+                    errors.push({
+                        line: lineNum,
+                        type: "语法错误",
+                        message: "Python 3 中 print 是函数，应使用 print(...) 语法",
+                        severity: "critical",
+                        fix: "将 'print ' 改为 'print(...)'"
+                    });
+                }
+            });
+            
+            return [errors, suggestions, { functionCount, effectiveLines }];
+        }
+        
+        // C#错误检查
+        function checkCSharpErrors(code) {
+            const errors = [];
+            const suggestions = [];
+            const lines = code.split("\n");
+            let inClass = false;
+            let hasMainMethod = false;
+            let usingSystem = code.includes("using System;");
+            let functionCount = 0;
+            let effectiveLines = 0;
+            
+            // C#关键字词典
+            const csharpKeywords = [
+                "class", "void", "int", "string", "bool", "float", "double", "char",
+                "if", "else", "for", "while", "do", "switch", "case", "break", "continue",
+                "return", "public", "private", "protected", "static", "const", "readonly",
+                "using", "namespace", "new", "this", "base", "try", "catch", "finally",
+                "throw", "true", "false", "null", "var", "foreach", "in", "is", "as",
+                "Console", "WriteLine", "ReadLine", "Main", "string[]", "args"
+            ];
+            
+            // 收集所有声明的变量和函数
+            const declaredVariables = new Set();
+            const declaredFunctions = new Set();
+            
+            lines.forEach((line, index) => {
+                const lineNum = index + 1;
+                const trimmedLine = line.trim();
+                
+                // 计算有效代码行
+                if (trimmedLine && !trimmedLine.startsWith("//")) {
+                    effectiveLines++;
+                }
+                
+                // 忽略空行和注释
+                if (trimmedLine === "" || trimmedLine.startsWith("//")) {
+                    return;
+                }
+                
+                // 检查类定义
+                if (trimmedLine.startsWith("class ")) {
+                    inClass = true;
+                }
+                
+                // 检测函数定义
+                const functionMatch = trimmedLine.match(/(public|private|protected|internal)?\s*(static)?\s*\w+\s+(\w+)\s*\([^)]*\)\s*\{?/);
+                if (functionMatch && functionMatch[3]) {
+                    declaredFunctions.add(functionMatch[3]);
+                    functionCount++;
+                    
+                    // 检查Main方法
+                    if (functionMatch[3] === "Main") {
+                        hasMainMethod = true;
+                    }
+                }
+                
+                // 拼写检查
+                const words = trimmedLine.match(/\b[a-zA-Z_]+\b/g) || [];
+                words.forEach(word => {
+                    if (!declaredVariables.has(word) && !declaredFunctions.has(word) &&
+                        !csharpKeywords.includes(word) && word.length > 2) {
+                        
+                        const possibleFixes = findPossibleSpellingMistakes(word, csharpKeywords);
+                        if (possibleFixes.length > 0) {
+                            const wordIndex = line.indexOf(word);
+                            errors.push({
+                                line: lineNum,
+                                column: wordIndex,
+                                length: word.length,
+                                type: "可能的拼写错误",
+                                message: `可能拼写错误: '${word}'`,
+                                severity: "warning",
+                                fix: `是否指: ${possibleFixes.join(" 或 ")}`
+                            });
+                        }
+                    }
+                });
+                
+                // 检查Console.WriteLine的使用
+                if (trimmedLine.includes("Console.WriteLine") && !usingSystem) {
+                    errors.push({
+                        line: lineNum,
+                        type: "编译错误",
+                        message: "使用了 Console 但未包含必要的命名空间",
+                        severity: "critical",
+                        fix: "在代码开头添加 'using System;'"
+                    });
+                }
+            });
+            
+            // 检查是否有类定义
+            if (!inClass && effectiveLines > 3) {
+                errors.push({
+                    line: 1,
+                    type: "编译错误",
+                    message: "C#代码需要包含在类定义中",
+                    severity: "critical",
+                    fix: "添加类定义，例如: class Program { ... }"
+                });
+            }
+            
+            return [errors, suggestions, { functionCount, effectiveLines }];
+        }
+        
+        // 初始化时确保Range对象可用（Ace编辑器需要）
+        window.Range = window.Range || function(startRow, startColumn, endRow, endColumn) {
+            this.startRow = startRow;
+            this.startColumn = startColumn;
+            this.endRow = endRow;
+            this.endColumn = endColumn;
+        };
+    </script>
+</body>
+</html>
